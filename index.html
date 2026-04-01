@@ -1,0 +1,1044 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>t & F Distribution Explorer</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        font-family: 'Courier New', monospace;
+      }
+      input[type='range'] {
+        cursor: pointer;
+      }
+      .theme-toggle {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        padding: 5px 12px;
+        border-radius: 20px;
+        border: 1px solid;
+        font-size: 13px;
+        font-family: inherit;
+        font-weight: 600;
+        transition: all 0.2s;
+        user-select: none;
+        background: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="text/babel">
+      const { useState, useMemo } = React;
+
+      // --- Math helpers ---
+      function gammaLn(z) {
+        const c = [
+          76.18009172947146, -86.50532032941677, 24.01409824083091,
+          -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5,
+        ];
+        let y = z,
+          x = z,
+          tmp = x + 5.5;
+        tmp -= (x + 0.5) * Math.log(tmp);
+        let ser = 1.000000000190015;
+        for (let j = 0; j < 6; j++) ser += c[j] / ++y;
+        return -tmp + Math.log((2.5066282746310005 * ser) / x);
+      }
+
+      function dtDist(x, df) {
+        if (df <= 0) return 0;
+        const num = gammaLn((df + 1) / 2);
+        const den = 0.5 * Math.log(df * Math.PI) + gammaLn(df / 2);
+        return Math.exp(num - den) * Math.pow(1 + (x * x) / df, -(df + 1) / 2);
+      }
+
+      function dnorm(x) {
+        return Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI);
+      }
+
+      function dfDist(x, df1, df2) {
+        if (x <= 0 || df1 <= 0 || df2 <= 0) return 0;
+        try {
+          const logNum =
+            (df1 / 2) * Math.log(df1) +
+            (df2 / 2) * Math.log(df2) +
+            (df1 / 2 - 1) * Math.log(x) +
+            gammaLn((df1 + df2) / 2);
+          const logDen =
+            gammaLn(df1 / 2) +
+            gammaLn(df2 / 2) +
+            ((df1 + df2) / 2) * Math.log(df2 + df1 * x);
+          const val = Math.exp(logNum - logDen);
+          return isFinite(val) ? val : 0;
+        } catch {
+          return 0;
+        }
+      }
+
+      const GOLD = '#f59e0b';
+      const T_COLOR = '#3b82f6';
+      const N_COLOR = '#f43f5e';
+      const F_COLOR = '#3b82f6';
+      const CHI_COLOR = '#f43f5e';
+
+      function App() {
+        const [n, setN] = useState(2);
+        const [df2, setDf2] = useState(50);
+        const [darkMode, setDarkMode] = useState(true);
+        const [mode, setMode] = useState('t');
+
+        const df = n - 1;
+
+        const theme = {
+          bg: darkMode ? '#1C2739' : '#f0f4f8',
+          panel: darkMode ? '#0f172a' : '#ffffff',
+          controls: darkMode ? '#1e293b' : '#e2e8f0',
+          border: darkMode ? '#334155' : '#cbd5e1',
+          text: darkMode ? '#e2e8f0' : '#1e293b',
+          subtext: darkMode ? '#64748b' : '#64748b',
+          axis: darkMode ? '#475569' : '#94a3b8',
+          tick: darkMode ? '#94a3b8' : '#475569',
+          gridLine: darkMode ? '#1e293b' : '#e2e8f0',
+        };
+
+        React.useEffect(() => {
+          document.body.style.background = theme.bg;
+          document.body.style.color = theme.text;
+        }, [darkMode]);
+
+        const tXMin = -4.5,
+          tXMax = 4.5,
+          tYMax = 0.42;
+        const tXticks = [-4, -3, -2, -1, 0, 1, 2, 3, 4];
+        const tYticks = [0.1, 0.2, 0.3, 0.4];
+
+        const fXMax = useMemo(() => {
+          if (df <= 0) return 8;
+          const approxMode = df > 2 ? ((df - 2) / df) * (df2 / (df2 + 2)) : 0.1;
+          return Math.max(6, approxMode * 8 + 3);
+        }, [df, df2]);
+
+        const W = 700,
+          H = 380;
+        const padL = 52,
+          padR = 20,
+          padT = 30,
+          padB = 48;
+        const innerW = W - padL - padR;
+        const innerH = H - padT - padB;
+
+        const tXs = useMemo(() => {
+          const pts = [];
+          for (let x = tXMin; x <= tXMax; x += 0.02) pts.push(x);
+          return pts;
+        }, []);
+
+        const tPoints = useMemo(
+          () => tXs.map((x) => ({ x, y: dtDist(x, df) })),
+          [df]
+        );
+        const nPoints = useMemo(() => tXs.map((x) => ({ x, y: dnorm(x) })), []);
+
+        const fXs = useMemo(() => {
+          const pts = [];
+          for (let x = 0.01; x <= fXMax; x += fXMax / 400) pts.push(x);
+          return pts;
+        }, [fXMax]);
+
+        const fPoints = useMemo(
+          () => fXs.map((x) => ({ x, y: dfDist(x, df, df2) })),
+          [df, df2, fXs]
+        );
+        const fRefPoints = useMemo(
+          () => fXs.map((x) => ({ x, y: dfDist(x, 100, 100) })),
+          [fXs]
+        );
+
+        const fYMax = useMemo(() => {
+          const maxF = Math.max(...fPoints.map((p) => p.y).filter(isFinite));
+          const maxRef = Math.max(
+            ...fRefPoints.map((p) => p.y).filter(isFinite)
+          );
+          return Math.min(3, Math.max(maxF, maxRef) * 1.15) || 1.2;
+        }, [fPoints, fRefPoints]);
+
+        const xMin = mode === 't' ? tXMin : 0;
+        const xMax = mode === 't' ? tXMax : fXMax;
+        const yMax = mode === 't' ? tYMax : fYMax;
+        const sx = (v) => padL + ((v - xMin) / (xMax - xMin)) * innerW;
+        const sy = (v) => padT + (1 - Math.min(v, yMax) / yMax) * innerH;
+
+        function toPath(pts) {
+          const visible = pts.filter((p) => isFinite(p.y));
+          if (visible.length === 0) return '';
+          return visible
+            .map(
+              (p, i) =>
+                `${i === 0 ? 'M' : 'L'}${sx(p.x).toFixed(2)},${sy(p.y).toFixed(
+                  2
+                )}`
+            )
+            .join(' ');
+        }
+
+        function toAreaPath(pts) {
+          const visible = pts.filter((p) => isFinite(p.y));
+          if (visible.length === 0) return '';
+          const base = sy(0);
+          const top = visible
+            .map(
+              (p, i) =>
+                `${i === 0 ? 'M' : 'L'}${sx(p.x).toFixed(2)},${sy(p.y).toFixed(
+                  2
+                )}`
+            )
+            .join(' ');
+          return (
+            top +
+            ` L${sx(visible[visible.length - 1].x).toFixed(2)},${base} L${sx(
+              visible[0].x
+            ).toFixed(2)},${base} Z`
+          );
+        }
+
+        const tPath = toPath(tPoints);
+        const nPath = toPath(nPoints);
+        const tAreaPath = toAreaPath(tPoints);
+        const nAreaPath = toAreaPath(nPoints);
+        const fPath = toPath(fPoints);
+        const fRefPath = toPath(fRefPoints);
+        const fAreaPath = toAreaPath(fPoints);
+        const fRefAreaPath = toAreaPath(fRefPoints);
+
+        const tConvergencePct = Math.min(
+          100,
+          Math.round(Math.max(0, (df - 1) / 29) * 100)
+        );
+        const fConvergencePct = Math.min(
+          100,
+          Math.round(Math.max(0, (Math.min(df, df2) - 1) / 49) * 100)
+        );
+        const convergencePct = mode === 't' ? tConvergencePct : fConvergencePct;
+
+        const tPeak = dtDist(0, df);
+        const nPeak = dnorm(0);
+        const fMode = df > 2 ? ((df - 2) / df) * (df2 / (df2 + 2)) : 0;
+        const fPeak = dfDist(fMode, df, df2);
+        const fMean = df2 > 2 ? (df2 / (df2 - 2)).toFixed(3) : '∞';
+        const fVar =
+          df2 > 4
+            ? (
+                (2 * df2 * df2 * (df + df2 - 2)) /
+                (df * (df2 - 2) * (df2 - 2) * (df2 - 4))
+              ).toFixed(3)
+            : '∞';
+
+        const xticks =
+          mode === 't' ? tXticks : [0, 1, 2, 3, 4, 5].filter((v) => v <= fXMax);
+
+        const yticks = useMemo(() => {
+          if (mode === 't') return tYticks;
+          const step =
+            fYMax <= 1 ? 0.2 : fYMax <= 2 ? 0.4 : fYMax <= 4 ? 0.5 : 1.0;
+          const ticks = [];
+          for (let v = step; v <= fYMax * 0.99; v += step)
+            ticks.push(parseFloat(v.toFixed(2)));
+          return ticks;
+        }, [mode, fYMax]);
+
+        return (
+          <div
+            style={{
+              width: '100%',
+              minHeight: '100vh',
+              padding: '24px 16px',
+              background: theme.bg,
+              fontFamily: "'Courier New',monospace",
+              color: theme.text,
+              position: 'relative',
+              boxSizing: 'border-box',
+            }}
+          >
+            {/* Theme toggle */}
+            <button
+              onClick={() => setDarkMode((d) => !d)}
+              className="theme-toggle"
+              style={{
+                position: 'absolute',
+                top: 20,
+                right: 20,
+                background: darkMode ? theme.controls : theme.bg,
+                borderColor: theme.border,
+                color: theme.subtext,
+                zIndex: 10,
+              }}
+            >
+              {darkMode ? '☀ Light' : '☾ Dark'}
+            </button>
+
+            {/* Title */}
+            <div style={{ textAlign: 'center', marginBottom: 20 }}>
+              <div
+                style={{
+                  fontSize: 11,
+                  letterSpacing: 6,
+                  color: GOLD,
+                  textTransform: 'uppercase',
+                  marginBottom: 4,
+                }}
+              >
+                {mode === 't' ? "Student's t Distribution" : 'F Distribution'}
+              </div>
+              <div
+                style={{
+                  fontSize: 22,
+                  fontWeight: 700,
+                  color: theme.text,
+                  letterSpacing: 1,
+                }}
+              >
+                {mode === 't'
+                  ? 't Distribution vs Standard Normal'
+                  : 'F Distribution — Shape & Convergence'}
+              </div>
+              <div style={{ fontSize: 11, color: theme.subtext, marginTop: 3 }}>
+                {mode === 't'
+                  ? 'As n (df) increases, the t distribution converges to the Standard Normal'
+                  : 'As df₁ and df₂ increase, the F distribution becomes more symmetric and bell-shaped'}
+              </div>
+            </div>
+
+            <div
+              style={{
+                maxWidth: 960,
+                margin: '0 auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 16,
+              }}
+            >
+              {/* Mode switcher */}
+              <div
+                style={{ display: 'flex', gap: 8, justifyContent: 'center' }}
+              >
+                {[
+                  { key: 't', label: 't Distribution' },
+                  { key: 'f', label: 'F Distribution' },
+                ].map(({ key, label }) => (
+                  <button
+                    key={key}
+                    onClick={() => setMode(key)}
+                    style={{
+                      padding: '7px 22px',
+                      fontSize: 12,
+                      cursor: 'pointer',
+                      background: mode === key ? GOLD : theme.controls,
+                      color: mode === key ? '#0f172a' : theme.subtext,
+                      border: `1px solid ${mode === key ? GOLD : theme.border}`,
+                      borderRadius: 20,
+                      fontFamily: "'Courier New',monospace",
+                      fontWeight: mode === key ? 700 : 400,
+                      transition: 'all 0.2s',
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Chart */}
+              <div
+                style={{
+                  background: theme.panel,
+                  border: `1px solid ${theme.border}`,
+                  borderRadius: 10,
+                  padding: '16px 12px 10px',
+                }}
+              >
+                {/* Legend */}
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: 24,
+                    justifyContent: 'center',
+                    marginBottom: 10,
+                    fontSize: 12,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  {mode === 't' ? (
+                    <>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 7,
+                        }}
+                      >
+                        <svg width={28} height={10}>
+                          <line
+                            x1={0}
+                            y1={5}
+                            x2={28}
+                            y2={5}
+                            stroke={T_COLOR}
+                            strokeWidth={2.5}
+                          />
+                        </svg>
+                        <span style={{ color: theme.text }}>
+                          t distribution
+                        </span>
+                        <span style={{ color: theme.subtext }}>
+                          (df = {df})
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 7,
+                        }}
+                      >
+                        <svg width={28} height={10}>
+                          <line
+                            x1={0}
+                            y1={5}
+                            x2={28}
+                            y2={5}
+                            stroke={N_COLOR}
+                            strokeWidth={2.5}
+                            strokeDasharray="5,3"
+                          />
+                        </svg>
+                        <span style={{ color: theme.text }}>
+                          Standard Normal N(0,1)
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 7,
+                        }}
+                      >
+                        <svg width={28} height={10}>
+                          <line
+                            x1={0}
+                            y1={5}
+                            x2={28}
+                            y2={5}
+                            stroke={F_COLOR}
+                            strokeWidth={2.5}
+                          />
+                        </svg>
+                        <span style={{ color: theme.text }}>
+                          F distribution
+                        </span>
+                        <span style={{ color: theme.subtext }}>
+                          (df₁={df}, df₂={df2})
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 7,
+                        }}
+                      >
+                        <svg width={28} height={10}>
+                          <line
+                            x1={0}
+                            y1={5}
+                            x2={28}
+                            y2={5}
+                            stroke={CHI_COLOR}
+                            strokeWidth={2.5}
+                            strokeDasharray="5,3"
+                          />
+                        </svg>
+                        <span style={{ color: theme.text }}>
+                          F(100,100) — large df limit
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <svg
+                  viewBox={`0 0 ${W} ${H}`}
+                  width="100%"
+                  height="auto"
+                  style={{ display: 'block' }}
+                >
+                  <defs>
+                    <clipPath id="chartClip">
+                      <rect x={padL} y={padT} width={innerW} height={innerH} />
+                    </clipPath>
+                    <linearGradient id="tGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop
+                        offset="0%"
+                        stopColor={T_COLOR}
+                        stopOpacity="0.25"
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor={T_COLOR}
+                        stopOpacity="0.02"
+                      />
+                    </linearGradient>
+                    <linearGradient id="nGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop
+                        offset="0%"
+                        stopColor={N_COLOR}
+                        stopOpacity="0.18"
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor={N_COLOR}
+                        stopOpacity="0.02"
+                      />
+                    </linearGradient>
+                    <linearGradient id="fGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop
+                        offset="0%"
+                        stopColor={F_COLOR}
+                        stopOpacity="0.25"
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor={F_COLOR}
+                        stopOpacity="0.02"
+                      />
+                    </linearGradient>
+                    <linearGradient id="chiGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop
+                        offset="0%"
+                        stopColor={CHI_COLOR}
+                        stopOpacity="0.18"
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor={CHI_COLOR}
+                        stopOpacity="0.02"
+                      />
+                    </linearGradient>
+                  </defs>
+
+                  {yticks.map((v) => (
+                    <line
+                      key={v}
+                      x1={padL}
+                      y1={sy(v)}
+                      x2={W - padR}
+                      y2={sy(v)}
+                      stroke={theme.gridLine}
+                      strokeWidth={1}
+                    />
+                  ))}
+
+                  <g clipPath="url(#chartClip)">
+                    {mode === 't' ? (
+                      <>
+                        <path d={nAreaPath} fill="url(#nGrad)" />
+                        <path d={tAreaPath} fill="url(#tGrad)" />
+                        <path
+                          d={nPath}
+                          fill="none"
+                          stroke={N_COLOR}
+                          strokeWidth={2.2}
+                          strokeDasharray="7,4"
+                        />
+                        <path
+                          d={tPath}
+                          fill="none"
+                          stroke={T_COLOR}
+                          strokeWidth={2.5}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <path d={fRefAreaPath} fill="url(#chiGrad)" />
+                        <path d={fAreaPath} fill="url(#fGrad)" />
+                        <path
+                          d={fRefPath}
+                          fill="none"
+                          stroke={CHI_COLOR}
+                          strokeWidth={2.2}
+                          strokeDasharray="7,4"
+                        />
+                        <path
+                          d={fPath}
+                          fill="none"
+                          stroke={F_COLOR}
+                          strokeWidth={2.5}
+                        />
+                      </>
+                    )}
+                  </g>
+
+                  <line
+                    x1={padL}
+                    y1={H - padB}
+                    x2={W - padR}
+                    y2={H - padB}
+                    stroke={theme.axis}
+                    strokeWidth={1.2}
+                  />
+                  <line
+                    x1={padL}
+                    y1={padT}
+                    x2={padL}
+                    y2={H - padB}
+                    stroke={theme.axis}
+                    strokeWidth={1.2}
+                  />
+
+                  {xticks.map((v) => (
+                    <g key={v}>
+                      <line
+                        x1={sx(v)}
+                        y1={H - padB}
+                        x2={sx(v)}
+                        y2={H - padB + 5}
+                        stroke={theme.axis}
+                        strokeWidth={1}
+                      />
+                      <text
+                        x={sx(v)}
+                        y={H - padB + 17}
+                        textAnchor="middle"
+                        fontSize={11}
+                        fill={theme.tick}
+                      >
+                        {v}
+                      </text>
+                    </g>
+                  ))}
+
+                  {yticks.map((v) => (
+                    <g key={v}>
+                      <line
+                        x1={padL - 4}
+                        y1={sy(v)}
+                        x2={padL}
+                        y2={sy(v)}
+                        stroke={theme.axis}
+                        strokeWidth={1}
+                      />
+                      <text
+                        x={padL - 7}
+                        y={sy(v) + 4}
+                        textAnchor="end"
+                        fontSize={10}
+                        fill={theme.tick}
+                      >
+                        {v.toFixed(2)}
+                      </text>
+                    </g>
+                  ))}
+
+                  <text
+                    x={(W + padL - padR) / 2}
+                    y={H - 4}
+                    textAnchor="middle"
+                    fontSize={11}
+                    fill={theme.subtext}
+                  >
+                    x
+                  </text>
+                  <text
+                    x={11}
+                    y={(H + padT - padB) / 2}
+                    textAnchor="middle"
+                    fontSize={11}
+                    fill={theme.subtext}
+                    transform={`rotate(-90,11,${(H + padT - padB) / 2})`}
+                  >
+                    Density
+                  </text>
+
+                  {mode === 't' && (
+                    <>
+                      <line
+                        x1={sx(0)}
+                        y1={sy(tPeak)}
+                        x2={sx(0)}
+                        y2={H - padB}
+                        stroke={T_COLOR}
+                        strokeWidth={1}
+                        strokeDasharray="3,3"
+                        opacity={0.5}
+                      />
+                      <text
+                        x={sx(0) + 6}
+                        y={sy(tPeak) - 6}
+                        fontSize={10}
+                        fill={T_COLOR}
+                        opacity={0.9}
+                      >
+                        t peak: {tPeak.toFixed(3)}
+                      </text>
+                      <text
+                        x={sx(0) + 6}
+                        y={sy(nPeak) - 6}
+                        fontSize={10}
+                        fill={N_COLOR}
+                        opacity={0.9}
+                      >
+                        N peak: {nPeak.toFixed(3)}
+                      </text>
+                    </>
+                  )}
+
+                  {mode === 'f' && df > 2 && isFinite(fPeak) && fPeak > 0 && (
+                    <>
+                      <line
+                        x1={sx(fMode)}
+                        y1={sy(fPeak)}
+                        x2={sx(fMode)}
+                        y2={H - padB}
+                        stroke={F_COLOR}
+                        strokeWidth={1}
+                        strokeDasharray="3,3"
+                        opacity={0.5}
+                      />
+                      <text
+                        x={sx(fMode) + 6}
+                        y={sy(fPeak) - 6}
+                        fontSize={10}
+                        fill={F_COLOR}
+                        opacity={0.9}
+                      >
+                        mode: {fMode.toFixed(3)}
+                      </text>
+                    </>
+                  )}
+                </svg>
+              </div>
+
+              {/* Controls */}
+              <div
+                style={{
+                  background: theme.controls,
+                  border: `1px solid ${theme.border}`,
+                  borderRadius: 10,
+                  padding: '16px 24px',
+                  display: 'flex',
+                  gap: 20,
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                }}
+              >
+                {/* df1 slider */}
+                <div style={{ flex: 1, minWidth: 180 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      marginBottom: 4,
+                      fontSize: 11,
+                    }}
+                  >
+                    <span style={{ color: theme.subtext }}>
+                      {mode === 't' ? 'Sample size (n)' : 'Numerator df₁ = n−1'}
+                    </span>
+                    <span style={{ color: GOLD, fontWeight: 700 }}>
+                      {mode === 't' ? n : df}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={2}
+                    max={100}
+                    step={1}
+                    value={n}
+                    onChange={(e) => setN(Number(e.target.value))}
+                    style={{ width: '100%', accentColor: GOLD }}
+                  />
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: 10,
+                      color: theme.subtext,
+                      marginTop: 2,
+                    }}
+                  >
+                    <span>{mode === 't' ? 'n=2' : 'df₁=1'}</span>
+                    <span>{mode === 't' ? 'n=100' : 'df₁=99'}</span>
+                  </div>
+                </div>
+
+                {mode === 'f' && (
+                  <>
+                    <div
+                      style={{
+                        width: 1,
+                        alignSelf: 'stretch',
+                        background: theme.border,
+                      }}
+                    />
+                    <div style={{ flex: 1, minWidth: 180 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          marginBottom: 4,
+                          fontSize: 11,
+                        }}
+                      >
+                        <span style={{ color: theme.subtext }}>
+                          Denominator df₂
+                        </span>
+                        <span style={{ color: GOLD, fontWeight: 700 }}>
+                          {df2}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={2}
+                        max={200}
+                        step={1}
+                        value={df2}
+                        onChange={(e) => setDf2(Number(e.target.value))}
+                        style={{ width: '100%', accentColor: GOLD }}
+                      />
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: 10,
+                          color: theme.subtext,
+                          marginTop: 2,
+                        }}
+                      >
+                        <span>df₂=2</span>
+                        <span>df₂=200</span>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <div
+                  style={{
+                    width: 1,
+                    alignSelf: 'stretch',
+                    background: theme.border,
+                  }}
+                />
+
+                <div style={{ minWidth: 140, textAlign: 'center' }}>
+                  <div
+                    style={{
+                      fontSize: 11,
+                      color: theme.subtext,
+                      marginBottom: 4,
+                    }}
+                  >
+                    {mode === 't' ? 'Degrees of freedom' : 'df₁, df₂'}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: mode === 'f' ? 20 : 28,
+                      fontWeight: 700,
+                      color: GOLD,
+                      letterSpacing: 1,
+                    }}
+                  >
+                    {mode === 't' ? `df = ${df}` : `${df}, ${df2}`}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    width: 1,
+                    alignSelf: 'stretch',
+                    background: theme.border,
+                  }}
+                />
+
+                <div style={{ minWidth: 180 }}>
+                  <div
+                    style={{
+                      fontSize: 11,
+                      color: theme.subtext,
+                      marginBottom: 6,
+                    }}
+                  >
+                    {mode === 't'
+                      ? 'Convergence to Normal'
+                      : 'Convergence to symmetry'}
+                  </div>
+                  <div
+                    style={{
+                      position: 'relative',
+                      height: 10,
+                      background: theme.border,
+                      borderRadius: 5,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: `${convergencePct}%`,
+                        background:
+                          convergencePct > 80
+                            ? '#22c55e'
+                            : convergencePct > 50
+                            ? GOLD
+                            : F_COLOR,
+                        borderRadius: 5,
+                        transition: 'width 0.3s ease, background 0.3s ease',
+                      }}
+                    />
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 10,
+                      color: theme.subtext,
+                      marginTop: 4,
+                      textAlign: 'right',
+                    }}
+                  >
+                    {convergencePct < 100 ? (
+                      `${convergencePct}% — ${
+                        convergencePct < 30
+                          ? 'highly skewed'
+                          : convergencePct < 60
+                          ? 'moderately skewed'
+                          : 'near symmetric'
+                      }`
+                    ) : (
+                      <span style={{ color: '#22c55e' }}>
+                        ✓ Approximately symmetric
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    width: 1,
+                    alignSelf: 'stretch',
+                    background: theme.border,
+                  }}
+                />
+
+                <div
+                  style={{
+                    fontSize: 11,
+                    color: theme.subtext,
+                    lineHeight: 2,
+                    minWidth: 150,
+                  }}
+                >
+                  {mode === 't' ? (
+                    <>
+                      <div>
+                        ● t variance:{' '}
+                        <span style={{ color: T_COLOR, fontWeight: 700 }}>
+                          {df > 2 ? (df / (df - 2)).toFixed(3) : '∞'}
+                        </span>
+                      </div>
+                      <div>
+                        ● N variance:{' '}
+                        <span style={{ color: N_COLOR, fontWeight: 700 }}>
+                          1.000
+                        </span>
+                      </div>
+                      <div>
+                        ● n=30:{' '}
+                        <span style={{ color: GOLD }}>rule of thumb</span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        ● F mean:{' '}
+                        <span style={{ color: F_COLOR, fontWeight: 700 }}>
+                          {fMean}
+                        </span>
+                      </div>
+                      <div>
+                        ● F variance:{' '}
+                        <span style={{ color: F_COLOR, fontWeight: 700 }}>
+                          {fVar}
+                        </span>
+                      </div>
+                      <div>
+                        ● mode:{' '}
+                        <span style={{ color: GOLD }}>
+                          {df > 2 ? fMode.toFixed(3) : 'n/a (df₁≤2)'}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Explanation */}
+              <div
+                style={{
+                  background: theme.panel,
+                  border: `1px solid ${theme.border}`,
+                  borderRadius: 10,
+                  padding: '12px 18px',
+                  fontSize: 11,
+                  color: theme.subtext,
+                  lineHeight: 1.9,
+                }}
+              >
+                {mode === 't' ? (
+                  <>
+                    <span style={{ color: GOLD }}>●</span> The t distribution
+                    has heavier tails than the Normal for small df, reflecting
+                    extra uncertainty from estimating σ with s.{' '}
+                    <span style={{ color: GOLD }}>●</span> As df increases, t
+                    approaches N(0,1) — by n=30 (df=29) it is nearly
+                    indistinguishable. <span style={{ color: GOLD }}>●</span>{' '}
+                    The variance of t(df) = df/(df−2) for df &gt; 2, converging
+                    to 1 as df → ∞.
+                  </>
+                ) : (
+                  <>
+                    <span style={{ color: GOLD }}>●</span> The F distribution is
+                    the ratio of two chi-squared variables divided by their df:
+                    F = (χ²₁/df₁) / (χ²₂/df₂).{' '}
+                    <span style={{ color: GOLD }}>●</span> It is always
+                    right-skewed and defined only for x &gt; 0. As df₁ and df₂
+                    increase, it becomes more symmetric and bell-shaped.{' '}
+                    <span style={{ color: GOLD }}>●</span> Used in ANOVA and
+                    regression F-tests. The dashed line shows F(100,100) as a
+                    large-df reference.
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+  </body>
+</html>
